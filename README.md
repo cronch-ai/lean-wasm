@@ -6,6 +6,7 @@ Full Lean can't run in a Worker, but checking a proof needs only a kernel. So a 
 
 - The **challenge** is the statement, with `theorem obligation : statement := sorry`, as the kernel's `proofs/check-lean.mjs` writes it. It is trusted: the platform pins its export when a rule is registered.
 - The **solution** proves `theorem obligation : statement`, restating what it needs.
+- A program's statement is a type of data rather than a proposition, so it can't be a theorem's: its challenge and solution declare `def obligation` instead, and the solution's value is the program. Only the definition's type, not its value or its reducibility hints, is compared, and the solution's must be a definition too.
 - The solution is accepted when:
   - its `obligation` has the challenge's type;
   - every declaration that type uses, and every declaration those use, is the challenge's, so it can't change what a name, a notation or an instance means;

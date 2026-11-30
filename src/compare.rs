@@ -323,9 +323,9 @@ impl Reader<'_> {
         Self::define(&mut self.exprs, id, canonical)
     }
 
-    /// A declaration's fields with ids made canonical. A theorem's proof is left out: it isn't part of what the
-    /// theorem says.
-    fn canon(&self, o: &Map<String, Value>, theorem: bool, exprs: &mut Vec<u32>) -> Result<Tree, String> {
+    /// A declaration's fields with ids made canonical. When `statement` is set, the value (a theorem's proof, or the
+    /// obligation's program) and its reducibility hints are left out: they aren't part of what it states.
+    fn canon(&self, o: &Map<String, Value>, statement: bool, exprs: &mut Vec<u32>) -> Result<Tree, String> {
         let mut out = Tree::new();
         for (k, v) in o {
             let names = |r: &Self, v: &Value| -> Result<Field, String> {
@@ -350,7 +350,7 @@ impl Reader<'_> {
                 // In an inductive block, a list of constructors; in one of its types, a list of their names.
                 "ctors" if v.as_array().is_some_and(|a| a.iter().all(Value::is_number)) => names(self, v)?,
                 "ctors" | "types" | "recs" | "rules" => objects(self, v, exprs)?,
-                "value" if theorem => continue,
+                "value" | "hints" if statement => continue,
                 "type" | "value" | "rhs" => {
                     let e = self.expr(Some(v))?;
                     exprs.push(e);
@@ -400,10 +400,12 @@ pub(crate) fn read(bytes: &[u8], interner: &mut Interner) -> Result<Export, Stri
             };
             let body = object(Some(body), &kind).map_err(at)?;
             let mut exprs = Vec::new();
-            let canon = r.canon(body, kind == "thm", &mut exprs).map_err(at)?;
-            let proof = match kind.as_str() {
-                "thm" => Some(r.expr(body.get("value")).map_err(at)?),
-                _ => None,
+            let statement =
+                kind == "thm" || (kind == "def" && r.interner.show(r.name(body.get("name")).map_err(at)?) == THEOREM);
+            let canon = r.canon(body, statement, &mut exprs).map_err(at)?;
+            let proof = match statement {
+                true => Some(r.expr(body.get("value")).map_err(at)?),
+                false => None,
             };
             let mut declared = Vec::new();
             if kind == "inductive" {
@@ -459,10 +461,15 @@ pub fn compare(challenge: &[u8], solution: &[u8]) -> Result<(), String> {
     let c = read(challenge, &mut interner).map_err(|e| format!("the challenge: {e}"))?;
     let s = read(solution, &mut interner).map_err(|e| format!("the solution: {e}"))?;
     let theorem = interner.name(THEOREM);
+    let stated = |d: &Decl| match d.kind.as_str() {
+        "thm" => Some("theorem"),
+        "def" => Some("definition"),
+        _ => None,
+    };
     let (ct, st) = match (c.decls.get(&theorem), s.decls.get(&theorem)) {
-        (Some(ct), Some(st)) if ct.kind == "thm" && st.kind == "thm" => (ct, st),
-        (Some(ct), _) if ct.kind == "thm" => return Err(format!("the solution has no theorem {THEOREM}")),
-        _ => return Err(format!("the challenge has no theorem {THEOREM}")),
+        (Some(ct), Some(st)) if stated(ct).is_some() && st.kind == ct.kind => (ct, st),
+        (Some(ct), _) if let Some(kind) = stated(ct) => return Err(format!("the solution has no {kind} {THEOREM}")),
+        _ => return Err(format!("the challenge has no theorem or definition {THEOREM}")),
     };
     if ct.canon != st.canon {
         return Err(format!("{THEOREM} doesn't have the challenge's statement"));

@@ -88,7 +88,41 @@ test("a solution must hold what Lean's kernel gives its own meaning", async () =
 
 test("an export the checker can't read is refused", async () => {
 	const noChallenge = await lean.check("", fixture("Proof"));
-	assert.match(noChallenge.reason, /^the challenge has no theorem obligation$/);
+	assert.match(
+		noChallenge.reason,
+		/^the challenge has no theorem or definition obligation$/,
+	);
 	await refused("", /^the solution has no theorem obligation$/);
 	await refused(`${fixture("Proof")}\nnot json`, /^the solution: line \d+/);
+});
+
+// A program's statement is a type of data, so it is pinned and proved as `def obligation`, and a proposition may be
+// pinned the same way. Only the definition's type is compared: its value is the program, or the proof.
+test("a program for a definition's statement is accepted", async () => {
+	const checked = await lean.check(
+		fixture("ProgramChallenge"),
+		fixture("Program"),
+	);
+	assert.equal(checked.result, "accepted", checked.reason);
+	const proved = await lean.check(
+		fixture("PropChallenge"),
+		fixture("PropProof"),
+	);
+	assert.equal(proved.result, "accepted", proved.reason);
+});
+
+test("a program for another statement, or of another kind, is refused", async () => {
+	const pinned = fixture("ProgramChallenge");
+	const other = await lean.check(pinned, fixture("ProgramOther"));
+	assert.equal(other.result, "refused");
+	assert.match(
+		other.reason,
+		/^obligation doesn't have the challenge's statement$/,
+	);
+	const sorry = await lean.check(pinned, pinned);
+	assert.equal(sorry.result, "refused");
+	assert.match(sorry.reason, /unpermitted axiom "sorryAx"/);
+	const theorem = await lean.check(challenge, fixture("Program"));
+	assert.equal(theorem.result, "refused");
+	assert.match(theorem.reason, /^the solution has no theorem obligation$/);
 });
