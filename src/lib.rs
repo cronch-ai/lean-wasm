@@ -5,6 +5,11 @@
 //! declaration in it, permitting no axiom but `propext`, `Quot.sound` and `Classical.choice`. When it accepts, it
 //! reports every declaration in the solution, with its digest, its uses and its axioms (`declarations`).
 //!
+//! `check_export` checks one export on its own, with no challenge: nanoda adds every declaration in it, and it reports
+//! them as `check` does. It is for an export that kernel composition formed (cronch-protocol, `lean4` Section 6.2),
+//! where the statement is part of the export and which axioms an object may rest on is the caller's rule, so every
+//! axiom the export declares is permitted and each declaration's axioms are in the report.
+//!
 //! `check_call` does the same against a challenge it builds: constrained reasoning's statement, from a pinned theory
 //! and a call's facts and goal (`reasoning`). `statement` gives that statement as Lean, for the solution's author, and
 //! `predicates` lists the theory's predicates.
@@ -69,6 +74,28 @@ pub unsafe extern "C" fn check(
     let challenge = std::slice::from_raw_parts(challenge, challenge_len);
     let solution = std::slice::from_raw_parts(solution, solution_len);
     match run(challenge, solution) {
+        Ok(report) => {
+            set_message(&report);
+            0
+        }
+        Err(e) => {
+            set_message(&e);
+            1
+        }
+    }
+}
+
+/// 0 when nanoda adds every declaration of `export`, with its declarations as JSON in `message`
+/// (`declarations::report`), or 1 with the reason there, as `check`.
+///
+/// # Safety
+///
+/// The pointer and length must be a buffer from `alloc`, written by the caller.
+#[no_mangle]
+pub unsafe extern "C" fn check_export(export: *const u8, export_len: usize) -> i32 {
+    std::panic::set_hook(Box::new(|info| set_message(&format!("nanoda: {info}"))));
+    let export = std::slice::from_raw_parts(export, export_len);
+    match run_export(export) {
         Ok(report) => {
             set_message(&report);
             0
@@ -167,4 +194,23 @@ fn run(challenge: &[u8], solution: &[u8]) -> Result<String, String> {
     let (export, _) = nanoda_lib::parser::parse_export_file(solution, config).map_err(|e| format!("nanoda: {e}"))?;
     export.check_all_declars_serial();
     declarations::report(solution).map_err(|e| format!("the solution: {e}"))
+}
+
+/// The export's declarations, once nanoda has checked every one, permitting each axiom it declares.
+fn run_export(export: &[u8]) -> Result<String, String> {
+    let mut interner = compare::Interner::default();
+    let x = compare::read(export, &mut interner).map_err(|e| format!("the export: {e}"))?;
+    let mut axioms: Vec<String> = x
+        .decls
+        .values()
+        .filter(|d| d.kind == "axiom")
+        .flat_map(|d| d.names.iter().map(|n| interner.show(*n)))
+        .collect();
+    axioms.sort();
+    axioms.dedup();
+    let mut config: Config = serde_json::from_str(CONFIG).map_err(|e| e.to_string())?;
+    config.permitted_axioms = Some(axioms);
+    let (parsed, _) = nanoda_lib::parser::parse_export_file(export, config).map_err(|e| format!("nanoda: {e}"))?;
+    parsed.check_all_declars_serial();
+    declarations::report(export).map_err(|e| format!("the export: {e}"))
 }

@@ -61,6 +61,14 @@ export interface Lean {
 	): Promise<Checked>;
 
 	/**
+	 * Whether nanoda adds every declaration of `exported`, a lean4export export, on its own, with no challenge: an
+	 * export kernel composition formed (cronch-protocol `lean4`, Section 6.2), whose statement is part of it. Every
+	 * axiom it declares is permitted, since which axioms an object may rest on is the caller's rule: each
+	 * declaration's `axioms` are in the report.
+	 */
+	checkExport(exported: string | Uint8Array): Promise<Checked>;
+
+	/**
 	 * Whether `solution` proves what `call` asks of `theory`, a pinned export defining `Gamma`. The challenge is built
 	 * from them here, then checked as {@link Lean.check} checks one.
 	 */
