@@ -45,3 +45,11 @@ test("an export's own axioms are checked, and reported rather than refused", asy
 	);
 	assert.ok(obligation.axioms.includes("cheat"), `${obligation.axioms}`);
 });
+
+// `Literal` composes `theorem obligation : "ab".length = 2 := rfl`. Lean 4.35's `leanchecker --from-export`
+// refuses it ("unknown constant 'String.ofList'", since it adds declarations before the built-ins a literal
+// unfolds to); cronch-protocol's `tools/lean4/Check.lean` and nanoda accept it.
+test("a composed export with a string literal is accepted", async () => {
+	const checked = await lean.checkExport(fixture("Literal"));
+	assert.equal(checked.result, "accepted", checked.reason);
+});
