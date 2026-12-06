@@ -101,6 +101,15 @@ export async function instantiate(source) {
 		},
 
 		/**
+		 * Whether nanoda adds every declaration of `exported` on its own, with no challenge: an export kernel
+		 * composition formed, whose statement is part of it. Every axiom it declares is permitted, since which axioms
+		 * an object may rest on is the caller's rule: each declaration's `axioms` are in the report.
+		 */
+		async checkExport(exported) {
+			return verdict(await call_("check_export", exported));
+		},
+
+		/**
 		 * Whether `solution` proves what `call` asks of the pinned `theory`: constrained reasoning's statement, built
 		 * here from the theory's `Gamma`, every fact in `call.facts` and `call.goal` (an atom `{ pred, args }`, or
 		 * `"consistent"`).
